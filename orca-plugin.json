@@ -1,0 +1,52 @@
+{
+  "manifestVersion": 2,
+  "id": "token-usage-bar",
+  "name": "Token Usage Bar",
+  "version": "0.2.0",
+  "description": "Port of the ZCode token-usage status bar (upstream 1.5.29): per-turn tok/s, session cost, Orca context breakdown, 7-day insights and a resource center.",
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "engines": { "orca": ">=1.4.259" },
+  "main": "src/worker.mjs",
+  "contributes": {
+    "statusBarItems": [
+      {
+        "id": "turn",
+        "text": "⚡ —",
+        "icon": "zap",
+        "tone": "neutral",
+        "tooltip": "Current turn token rate",
+        "command": "tokenUsage.refresh"
+      },
+      {
+        "id": "session",
+        "text": "Σ —",
+        "icon": "bar-chart-3",
+        "tone": "neutral",
+        "tooltip": "Session token totals",
+        "command": "tokenUsage.report"
+      },
+      {
+        "id": "context",
+        "text": "ctx —",
+        "icon": "gauge",
+        "tone": "neutral",
+        "tooltip": "Context window usage",
+        "command": "tokenUsage.refresh"
+      }
+    ],
+    "commands": [
+      { "id": "tokenUsage.refresh", "title": "Token Usage: Refresh" },
+      { "id": "tokenUsage.report", "title": "Token Usage: Show Report" }
+    ],
+    "panels": [
+      { "id": "usage", "title": "Token Usage", "icon": "gauge", "entry": "panel/index.html", "ui": "html" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" },
+    { "kind": "history:read" },
+    { "kind": "storage:own" }
+  ]
+}

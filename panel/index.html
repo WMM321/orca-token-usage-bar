@@ -1,0 +1,590 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Token Usage</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #6b7280; --line: #e5e7eb;
+    --card: #f6f7f9; --accent: #2563eb; --good: #16a34a; --warn: #d97706;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  html.dark, html.force-dark {
+    --bg: #1b1d21; --fg: #e6e7ea; --muted: #8b8f98; --line: #2f333a;
+    --card: #22252a; --accent: #7aa2f7; --good: #3fb950; --warn: #d29922;
+  }
+  html.force-light {
+    --bg: #ffffff; --fg: #1f2328; --muted: #6b7280; --line: #e5e7eb;
+    --card: #f6f7f9; --accent: #2563eb; --good: #16a34a; --warn: #d97706;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 12px/1.45 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    overflow-y: auto;
+  }
+  .wrap { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .head { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--bg); padding: 2px 0 4px; z-index: 2; }
+  .title { font-weight: 600; font-size: 12.5px; letter-spacing: .2px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 18%, transparent); }
+  .dot.err { background: var(--warn); }
+  .grow { flex: 1; }
+  .gear {
+    border: 1px solid var(--line); background: var(--card); color: var(--muted);
+    width: 24px; height: 24px; border-radius: 7px; cursor: pointer; font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .gear:hover { color: var(--fg); }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill {
+    display: inline-flex; align-items: baseline; gap: 5px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 9px; font-family: var(--mono); font-size: 11.5px; white-space: nowrap;
+  }
+  .pill .k { color: var(--muted); font-family: system-ui, sans-serif; font-size: 10.5px; }
+  .pill .v { font-variant-numeric: tabular-nums; }
+  .pill.accent .v { color: var(--accent); }
+  .pill.dim { opacity: .55; }
+  .model { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  section { display: flex; flex-direction: column; gap: 2px; }
+  h3 {
+    margin: 4px 0 3px; font-size: 10.5px; font-weight: 600; color: var(--muted);
+    letter-spacing: .6px; text-transform: uppercase;
+  }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row .lbl { color: var(--muted); }
+  .row .val { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .row .val em { font-style: normal; color: var(--muted); font-family: system-ui, sans-serif; font-size: 10.5px; }
+  .good { color: var(--good); }
+  .warn { color: var(--warn); }
+  .muted { color: var(--muted); }
+  .foot { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; padding-top: 2px; }
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 6px; color: var(--muted); text-align: center; padding: 24px; }
+  .empty b { color: var(--fg); font-size: 13px; }
+  .settings { display: none; flex-direction: column; gap: 12px; }
+  body.settings-open .settings { display: flex; }
+  body.settings-open .data { display: none; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .set-row .lbl { color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted); padding: 4px 9px; cursor: pointer; font-size: 11px;
+  }
+  .seg button.on { background: var(--card); color: var(--accent); }
+  .switch { position: relative; width: 30px; height: 17px; border-radius: 999px; background: var(--line); cursor: pointer; transition: background .15s; }
+  .switch.on { background: var(--accent); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch.on::after { transform: translateX(13px); }
+  .note { color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+  .tooltip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); padding: 4px 7px; border-radius: 6px; font-size: 11px; max-width: 260px; opacity: 0; transition: opacity .12s; z-index: 9; }
+  .tooltip.show { opacity: .96; }
+  .ctx-row { display: flex; align-items: center; gap: 16px; padding: 8px 0; }
+  .ring { width: 82px; height: 82px; border-radius: 50%; background: conic-gradient(var(--accent) 0deg, var(--line) 0); display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; flex-shrink: 0; }
+  .ring::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--bg); }
+  .ring b, .ring small { z-index: 1; }
+  .ring b { font-family: var(--mono); font-size: 20px; }
+  .ring small { color: var(--muted); font-size: 10px; }
+  .ctx-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .ctx-meta b { font-family: var(--mono); font-size: 15px; }
+  .ctx-meta span { color: var(--muted); font-size: 11px; }
+  .bar-track { height: 8px; border-radius: 4px; overflow: hidden; display: flex; background: var(--line); margin: 4px 0 8px; }
+  .bar-track div { height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 8px; }
+  .legend span { color: var(--muted); font-size: 10px; }
+  .legend i { display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin-right: 3px; }
+  .legend b { color: var(--fg); font-family: var(--mono); font-weight: 400; }
+  h3 small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .metrics { display: flex; gap: 8px; margin-bottom: 8px; }
+  .metrics span { flex: 1; background: var(--card); border: 1px solid var(--line); padding: 8px; border-radius: 7px; text-align: center; color: var(--muted); font-size: 10px; }
+  .metrics b { display: block; color: var(--fg); font-family: var(--mono); font-size: 18px; margin-bottom: 3px; }
+  .day-bars { display: flex; gap: 4px; align-items: end; height: 70px; margin: 4px 0 10px; }
+  .day { flex: 1; min-width: 0; text-align: center; color: var(--muted); font-size: 9px; }
+  .day i { display: block; height: 50px; background: var(--accent); opacity: .75; border-radius: 4px 4px 0 0; margin-bottom: 5px; min-height: 2px; }
+  .session-item { padding: 5px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .session-item span { color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .message { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .message-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+  .message p { margin: 3px 0 0; font-size: 11px; overflow-wrap: anywhere; }
+  .message-foot { color: var(--muted); font-family: var(--mono); font-size: 10px; margin-top: 3px; }
+  details > summary { cursor: pointer; color: var(--accent); font-size: 11px; padding: 5px 0; }
+  .error { color: var(--warn); font-size: 11px; padding: 4px 0; }
+  .view-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--line); }
+  .view-tabs button { border: 0; background: none; color: var(--muted); padding: 5px 7px; cursor: pointer; font-size: 11px; border-bottom: 2px solid transparent; }
+  .view-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+  body.view-overview #sec-context, body.view-overview #sec-insights, body.view-overview #sec-messages, body.view-overview #sec-resources,
+  body.view-context #sec-turn, body.view-context #sec-session, body.view-context #sec-today, body.view-context #sec-env, body.view-context #sec-sub, body.view-context #sec-insights, body.view-context #sec-resources,
+  body.view-insights #sec-turn, body.view-insights #sec-session, body.view-insights #sec-today, body.view-insights #sec-env, body.view-insights #sec-sub, body.view-insights #sec-context, body.view-insights #sec-messages, body.view-insights #sec-resources,
+  body.view-resources #sec-turn, body.view-resources #sec-session, body.view-resources #sec-today, body.view-resources #sec-env, body.view-resources #sec-sub, body.view-resources #sec-context, body.view-resources #sec-messages, body.view-resources #sec-insights { display: none; }
+  #r-chart { width: 100%; height: 100px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; margin: 6px 0; }
+  .chart-legend { display: flex; gap: 12px; color: var(--muted); font-size: 10px; }
+  .chart-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 3px; vertical-align: middle; }
+  .filter input { width: 100%; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; outline: none; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <span class="dot" id="dot"></span>
+    <span class="title">Token Usage</span>
+    <span class="grow"></span>
+    <button class="gear" id="gear" title="设置">⚙</button>
+  </div>
+
+  <div class="bar data" id="bar"></div>
+  <div class="view-tabs data" id="view-tabs">
+    <button data-view="overview" class="on">总览</button>
+    <button data-view="context">上下文</button>
+    <button data-view="insights">洞察</button>
+    <button data-view="resources">资源</button>
+  </div>
+
+  <div class="data" id="details">
+    <div class="empty" id="empty" hidden>
+      <b>没有活动中的 Claude 会话</b>
+      <span>在 Orca 里启动一个 agent 会话后这里会自动出现数据。</span>
+    </div>
+    <section id="sec-turn" hidden>
+      <h3>本轮</h3>
+      <div class="row"><span class="lbl">状态</span><span class="val" id="t-state">—</span></div>
+      <div class="row"><span class="lbl">API 调用</span><span class="val" id="t-calls">—</span></div>
+      <div class="row"><span class="lbl">输出 tokens</span><span class="val" id="t-out">—</span></div>
+      <div class="row"><span class="lbl">输入 / 缓存</span><span class="val" id="t-in">—</span></div>
+      <div class="row"><span class="lbl">速率（API 时间）</span><span class="val" id="t-rate">—</span></div>
+      <div class="row"><span class="lbl">速率（墙钟）</span><span class="val" id="t-wall">—</span></div>
+      <div class="row"><span class="lbl">API 用时 / 墙钟</span><span class="val" id="t-time">—</span></div>
+      <div class="row" id="t-cost-row" hidden><span class="lbl">上一轮成本</span><span class="val" id="t-cost">—</span></div>
+    </section>
+    <section id="sec-session" hidden>
+      <h3>会话</h3>
+      <div class="row"><span class="lbl">输出 tokens</span><span class="val" id="s-out">—</span></div>
+      <div class="row"><span class="lbl">输入 / 缓存</span><span class="val" id="s-in">—</span></div>
+      <div class="row"><span class="lbl">成本</span><span class="val" id="s-cost">—</span></div>
+      <div class="row"><span class="lbl">模型</span><span class="val model" id="s-model">—</span></div>
+      <div class="row"><span class="lbl">API 总时长</span><span class="val" id="s-api">—</span></div>
+      <div class="row" id="s-official-row" hidden><span class="lbl">Orca 官方口径</span><span class="val" id="s-official">—</span></div>
+    </section>
+    <section id="sec-today" hidden>
+      <h3>今日</h3>
+      <div class="row"><span class="lbl">会话数</span><span class="val" id="td-sessions">—</span></div>
+      <div class="row"><span class="lbl">官方 tokens</span><span class="val" id="td-tokens">—</span></div>
+      <div class="row" id="td-cost-row" hidden><span class="lbl">今日成本</span><span class="val" id="td-cost">—</span></div>
+      <div class="note" id="td-cost-note" hidden>部分会话未写入成本快照，实际可能更高。</div>
+    </section>
+    <section id="sec-env" hidden>
+      <h3>环境</h3>
+      <div class="row"><span class="lbl">工作区</span><span class="val model" id="env-ws">—</span></div>
+      <div class="row"><span class="lbl">分支</span><span class="val" id="env-branch">—</span></div>
+      <div class="row" id="env-cwd-row" hidden><span class="lbl">目录</span><span class="val model" id="env-cwd">—</span></div>
+    </section>
+    <section id="sec-context" hidden>
+      <h3>上下文</h3>
+      <div class="ctx-row">
+        <div class="ring" id="ctx-ring"><b id="ctx-pct">—</b><small>已用</small></div>
+        <div class="ctx-meta"><b id="c-total">—</b><span id="c-window">—</span><span id="c-note">—</span></div>
+      </div>
+      <div class="bar-track"><div id="ctx-track"></div></div>
+      <div class="legend" id="c-categories"></div>
+      <div class="row"><span class="lbl">输入 / 缓存读 / 写 / 输出</span><span class="val" id="c-parts">—</span></div>
+      <div class="row"><span class="lbl">回合状态</span><span class="val" id="c-turn">—</span></div>
+    </section>
+    <section id="sec-insights" hidden>
+      <h3>上下文洞察 <small>近 7 天</small></h3>
+      <div class="metrics"><span><b id="i-turns">—</b>回合</span><span><b id="i-failed">—</b>异常</span><span><b id="i-context">—</b>有上下文</span></div>
+      <div class="day-bars" id="i-days"></div>
+      <div id="i-sessions"></div>
+    </section>
+    <section id="sec-messages" hidden>
+      <h3>逐轮上下文 <small>最近 50 条</small></h3>
+      <div class="filter"><input id="message-filter" placeholder="搜索角色、内容…" /></div>
+      <div id="messages"></div>
+    </section>
+    <section id="sec-resources" hidden>
+      <h3>资源与性能 <small>15 分钟趋势</small></h3>
+      <div class="metrics"><span><b id="r-cpu">—</b>系统 CPU</span><span><b id="r-mem">—</b>系统内存</span><span><b id="r-app">—</b>Orca 内存</span></div>
+      <svg id="r-chart" viewBox="0 0 320 100" preserveAspectRatio="none"></svg>
+      <div class="chart-legend"><span><i style="background:#7aa2f7"></i>CPU %</span><span><i style="background:#9ece6a"></i>内存 %</span><span><i style="background:#bb9af7"></i>Orca MB</span></div>
+      <div class="row"><span class="lbl">Orca 进程</span><span class="val" id="r-procs">—</span></div>
+      <div id="r-list"></div>
+      <div class="note">CPU 是整机采样，Orca 内存为进程树合计；不与整机指标相加。当前不提供 Windows 进程级网络/磁盘/GPU 数据，不以 0 代替。</div>
+    </section>
+    <section id="sec-sub" hidden>
+      <h3>子代理</h3>
+      <div class="row"><span class="lbl">文件 / 调用</span><span class="val" id="sub-calls">—</span></div>
+      <div class="row"><span class="lbl">累计 tokens</span><span class="val" id="sub-tokens">—</span></div>
+      <div class="row"><span class="lbl">本轮 tokens</span><span class="val" id="sub-turn">—</span></div>
+    </section>
+  </div>
+
+  <div class="settings" id="settings">
+    <section>
+      <h3>显示</h3>
+      <div class="set-row"><span class="lbl">主题</span>
+        <span class="seg" id="seg-theme">
+          <button data-v="auto">自动</button><button data-v="dark">深色</button><button data-v="light">浅色</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="lbl">紧凑数字（24.1k）</span><span class="switch on" id="sw-compact"></span></div>
+      <div class="set-row"><span class="lbl">显示模型名</span><span class="switch on" id="sw-model"></span></div>
+      <div class="set-row"><span class="lbl">显示官方口径</span><span class="switch on" id="sw-official"></span></div>
+    </section>
+    <section>
+      <h3>说明</h3>
+      <div class="note">
+        数据来源：Claude Code 会话转录（每轮 usage 按 message.id 去重）+ Orca host API。
+        tok/s 的 API 时间口径 = 输出 tokens ÷ 各次 API 请求耗时之和；墙钟口径包含工具等待。
+        TTFT 无法从转录中还原，因此不显示。
+      </div>
+    </section>
+  </div>
+
+  <div class="foot data"><span id="status">连接中…</span><span id="sess"></span></div>
+</div>
+<div class="tooltip" id="tip"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id)
+  const state = { theme: 'auto', compact: true, showModel: true, showOfficial: true, view: 'overview' }
+  let currentMessages = []
+  let last = null
+  let lastAt = 0
+  let timer = null
+
+  const fmtTokens = (n) => {
+    const v = Number(n) || 0
+    if (!state.compact) return v.toLocaleString('en-US')
+    if (Math.abs(v) >= 1e9) return (v / 1e9).toFixed(2) + 'B'
+    if (Math.abs(v) >= 1e6) return (v / 1e6).toFixed(2) + 'M'
+    if (Math.abs(v) >= 1e3) return (v / 1e3).toFixed(1) + 'k'
+    return String(v)
+  }
+  const fmtDur = (ms) => {
+    const s = Math.max(0, Math.round((Number(ms) || 0) / 1000))
+    if (s < 60) return s + 's'
+    const m = Math.floor(s / 60)
+    if (m < 60) return m + 'm' + String(s % 60).padStart(2, '0') + 's'
+    return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm'
+  }
+  const rate = (v) => (v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1))
+  const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(2))
+  const money4 = (v) => (v == null ? '—' : '$' + Number(v).toFixed(4))
+
+  function applyTheme() {
+    const root = document.documentElement
+    root.classList.remove('force-dark', 'force-light')
+    if (state.theme === 'dark') root.classList.add('force-dark')
+    if (state.theme === 'light') root.classList.add('force-light')
+  }
+
+  async function loadSettings() {
+    try {
+      const saved = await orca.storage.get('ui')
+      if (saved && typeof saved === 'object') Object.assign(state, saved)
+    } catch (e) { /* first run */ }
+    applyTheme()
+    for (const b of $('seg-theme').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === state.theme)
+    document.body.classList.remove('view-overview', 'view-context', 'view-insights', 'view-resources')
+    document.body.classList.add('view-' + (['overview', 'context', 'insights', 'resources'].includes(state.view) ? state.view : 'overview'))
+    for (const b of $('view-tabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === state.view)
+    $('sw-compact').classList.toggle('on', !!state.compact)
+    $('sw-model').classList.toggle('on', !!state.showModel)
+    $('sw-official').classList.toggle('on', !!state.showOfficial)
+  }
+  async function saveSettings() {
+    try { await orca.storage.set('ui', { ...state }) } catch (e) { /* ignore */ }
+  }
+
+  function pill(value, label, cls, tip) {
+    return '<span class="pill ' + (cls || '') + '"' + (tip ? ' data-tip="' + tip.replace(/"/g, '&quot;') + '"' : '') + '>' +
+      '<span class="v">' + value + '</span>' + (label ? '<span class="k">' + label + '</span>' : '') + '</span>'
+  }
+
+  function renderBar(d) {
+    const t = d.turn
+    const s = d.session && d.session.fromCostState
+    const cells = []
+    if (t && t.calls) {
+      cells.push(pill(rate(t.rate), 't/s', t.phase === 'running' ? 'accent' : '', '本轮输出速率（API 时间口径）'))
+      cells.push(pill(fmtTokens(t.usage.outputTokens), 'out', '', '本轮输出 tokens'))
+      if (s && s.available) cells.push(pill(money(s.costUSD), '', '', '会话累计成本'))
+    } else if (s && s.available) {
+      cells.push(pill(fmtTokens(s.usage.outputTokens), 'out', '', '会话输出 tokens'))
+      cells.push(pill(money(s.costUSD), '', '', '会话累计成本'))
+    } else {
+      cells.push(pill('—', '', 'dim'))
+    }
+    if (d.contextTokens) cells.push(pill(fmtTokens(d.contextTokens), 'ctx', '', '最近一次请求的上下文规模'))
+    if (state.showModel && t && t.model) cells.push(pill(t.model, '', 'dim model', '当前模型'))
+    $('bar').innerHTML = cells.join('')
+    bindTips()
+  }
+
+  function row(id, text) { const el = $(id); if (el) el.innerHTML = text }
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const colors = ['#7aa2f7', '#9ece6a', '#e0af68', '#bb9af7', '#f7768e', '#7dcfff', '#73daca', '#c0caf5']
+
+  function renderContext(d) {
+    const info = d.contextInfo
+    const ctx = info && info.context
+    const lc = d.lastCall
+    $('sec-context').hidden = !(ctx || lc)
+    if (!$('sec-context').hidden) {
+      const pct = ctx ? Math.max(0, Math.min(100, ctx.percentage)) : 0
+      $('ctx-ring').style.background = 'conic-gradient(' + (pct >= 80 ? 'var(--warn)' : 'var(--accent)') + ' ' + (pct * 3.6) + 'deg, var(--line) 0)'
+      $('ctx-pct').textContent = ctx ? Math.round(pct) + '%' : '—'
+      $('c-total').textContent = ctx ? fmtTokens(ctx.usedTokens) + ' tokens' : fmtTokens(d.contextTokens) + ' tokens'
+      $('c-window').textContent = ctx ? '窗口 ' + fmtTokens(ctx.windowTokens) + ' · 自动压缩阈值 ' + fmtTokens(ctx.autoCompactAtTokens) : '转录近似规模'
+      $('c-note').textContent = ctx ? '来自 Orca 回合统计 · ' + (info.title || info.sessionId || '') : '暂无 Orca 上下文报告'
+      const cats = (ctx && ctx.categories) || []
+      $('c-categories').innerHTML = cats.map((c, i) => '<span><i style="background:' + colors[i % colors.length] + '"></i>' + esc(c.name) + ' <b>' + fmtTokens(c.tokens) + '</b></span>').join('')
+      const total = ctx && ctx.windowTokens ? ctx.windowTokens : 0
+      $('ctx-track').innerHTML = cats.map((c, i) => '<div title="' + esc(c.name) + '" style="width:' + (total ? Math.min(100, c.tokens / total * 100) : 0) + '%;background:' + colors[i % colors.length] + '"></div>').join('')
+      if (lc) row('c-parts', fmtTokens(lc.inputTokens) + ' <em>/</em> ' + fmtTokens(lc.cacheRead) + ' <em>/</em> ' + fmtTokens(lc.cacheCreation) + ' <em>/</em> ' + fmtTokens(lc.outputTokens))
+      else row('c-parts', '—')
+      const t = info && info.currentTurn
+      row('c-turn', t ? esc((t.state || '—') + (t.outcome ? ' / ' + t.outcome : '')) : '—')
+    }
+  }
+
+  function renderInsights(data) {
+    $('sec-insights').hidden = !(data && data.available && data.sessions.length)
+    if ($('sec-insights').hidden) return
+    $('i-turns').textContent = data.completed + data.failed
+    $('i-failed').textContent = data.failed
+    $('i-context').textContent = data.withContext
+    const max = Math.max(1, ...(data.daily || []).map((x) => x.turns))
+    $('i-days').innerHTML = (data.daily || []).map((x) => '<div class="day" title="' + x.day + ': ' + x.turns + ' 回合 / ' + x.failed + ' 异常"><i style="height:' + Math.max(2, x.turns / max * 50) + 'px"></i>' + x.day.slice(5) + '</div>').join('')
+    $('i-sessions').innerHTML = (data.sessions || []).slice(0, 15).map((s) => '<div class="session-item"><span>' + esc(s.sessionId.slice(0, 8)) + '</span><span>' + s.turns + ' 回合 · ' + fmtTokens(s.contextTokens) + ' ctx' + (s.failed ? ' · ' + s.failed + ' 异常' : '') + '</span></div>').join('')
+  }
+
+  function renderMessages(info) {
+    const messages = (info && info.messages) || []
+    $('sec-messages').hidden = !messages.length
+    currentMessages = messages
+    renderMessageList()
+  }
+
+  function renderMessageList() {
+    const query = $('message-filter').value.trim().toLowerCase()
+    $('messages').innerHTML = currentMessages.filter((m) => !query || (m.role + ' ' + m.preview).toLowerCase().includes(query)).slice().reverse().map((m) => {
+
+      const ts = m.ts ? new Date(typeof m.ts === 'number' ? m.ts : Date.parse(m.ts)).toLocaleString() : ''
+      const body = m.preview ? esc(m.preview) : (m.thinkingChars ? '<span class="muted">（仅思考内容，已隐藏）</span>' : '<span class="muted">（非文本内容）</span>')
+      const think = m.thinkingChars ? ' · 思考 ' + fmtTokens(m.thinkingChars) + ' 字符（不显示）' : ''
+      return '<div class="message"><div class="message-head"><span>' + esc(m.role) + '</span><span>' + esc(ts) + '</span></div><p>' + body + '</p><div class="message-foot">' + m.blocks + ' blocks · ' + m.chars + ' chars' + think + '</div></div>'
+    }).join('')
+  }
+
+  function renderResources(data) {
+    const history = data && data.history || []
+    $('sec-resources').hidden = !history.length
+    if (!history.length) return
+    const last = history.at(-1)
+    $('r-cpu').textContent = last.cpu == null ? '—' : last.cpu.toFixed(1) + '%'
+    $('r-mem').textContent = last.memoryPct.toFixed(1) + '%'
+    $('r-app').textContent = (last.appMemoryBytes / 1048576).toFixed(0) + 'M'
+    $('r-procs').textContent = data.processCount + ' 个进程'
+    const lines = [
+      { values: history.map((h) => h.cpu), max: 100, color: '#7aa2f7' },
+      { values: history.map((h) => h.memoryPct), max: 100, color: '#9ece6a' },
+      { values: history.map((h) => h.appMemoryBytes / 1048576), max: Math.max(1, ...history.map((h) => h.appMemoryBytes / 1048576)) * 1.1, color: '#bb9af7' }
+    ]
+    $('r-chart').innerHTML = lines.map((line) => {
+      const points = line.values.map((v, i) => v == null ? null : (line.values.length === 1 ? 160 : i / (line.values.length - 1) * 320) + ',' + (96 - v / line.max * 90)).filter(Boolean).join(' ')
+      return points ? '<polyline points="' + points + '" fill="none" stroke="' + line.color + '" stroke-width="2" vector-effect="non-scaling-stroke" />' : ''
+    }).join('')
+    $('r-list').innerHTML = (data.processes || []).slice(0, 12).map((p) => '<div class="session-item"><span>' + esc(p.name) + '</span><span>' + fmtTokens(Math.round(p.memoryBytes / 1048576)) + ' MB · pid ' + p.pid + '</span></div>').join('')
+  }
+
+  function renderData(d) {
+    const t = d.turn
+    const s = d.session && d.session.fromCostState
+    const lc = d.lastCall
+    const sub = d.subagents
+
+    $('empty').hidden = true
+    $('sec-turn').hidden = !(t && t.calls)
+    if (t && t.calls) {
+      row('t-state', t.phase === 'running' ? '<span class="good">生成中</span>' : '已完成')
+      row('t-calls', String(t.calls))
+      row('t-out', fmtTokens(t.usage.outputTokens))
+      row('t-in', fmtTokens(t.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(t.usage.cacheRead + t.usage.cacheCreation))
+      row('t-rate', rate(t.rate) + ' <em>tok/s</em>')
+      row('t-wall', rate(t.wallRate) + ' <em>tok/s</em>')
+      row('t-time', fmtDur(t.apiMs) + ' <em>/</em> ' + (t.wallMs != null ? fmtDur(t.wallMs) : '—'))
+      const hasCost = d.lastCompletedCost != null
+      $('t-cost-row').hidden = !hasCost
+      if (hasCost) row('t-cost', money4(d.lastCompletedCost))
+    }
+
+    const rowsFallback = d.session && d.session.fromRows
+    $('sec-session').hidden = !(s && s.available) && !(rowsFallback && rowsFallback.calls)
+    if ((!s || !s.available) && rowsFallback && rowsFallback.calls) {
+      row('s-out', fmtTokens(rowsFallback.usage.outputTokens))
+      row('s-in', fmtTokens(rowsFallback.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(rowsFallback.usage.cacheRead + rowsFallback.usage.cacheCreation))
+      row('s-cost', '<em>等待本轮结束 · cost-state 未落盘</em>')
+      row('s-model', (d.contextInfo && d.contextInfo.model) || (d.turn && d.turn.model) || '—')
+      row('s-api', '<em>' + rowsFallback.calls + ' 次 API</em>')
+    }
+    if (s && s.available) {
+      row('s-out', fmtTokens(s.usage.outputTokens))
+      row('s-in', fmtTokens(s.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(s.usage.cacheRead))
+      row('s-cost', money4(s.costUSD) + (s.hasUnknownModelCost ? ' <em>估算</em>' : ''))
+      row('s-model', (s.models && s.models[0] && s.models[0].model) || '—')
+      row('s-api', fmtDur(s.totalAPIDuration))
+      const off = d.official
+      $('s-official-row').hidden = !(state.showOfficial && off)
+      if (off) row('s-official', fmtTokens(off.totalTokens) + ' <em>tokens</em>')
+    }
+
+    const today = d.today
+    $('sec-today').hidden = !(today && today.sessions)
+    if (today && today.sessions) {
+      row('td-sessions', String(today.sessions))
+      row('td-tokens', fmtTokens(today.totalTokens))
+      const hasTodayCost = today.costUSD != null && today.costUSD > 0
+      const partial = today.costPartial || (today.costUSD === 0 && today.sessions > 0)
+      $('td-cost-row').hidden = !hasTodayCost
+      $('td-cost-note').hidden = !partial
+      $('td-cost-note').textContent = today.costUSD ? '仅 ' + today.costCovered + '/' + today.sessions + ' 个会话已写入成本快照，实际可能更高。' : '今日暂无成本快照（需一轮对话结束后写入），不显示为 0。'
+      if (hasTodayCost) row('td-cost', money4(today.costUSD) + (partial ? ' <em>部分</em>' : ''))
+    }
+    const ws = d.workspace
+    $('sec-env').hidden = !(ws && (ws.name || ws.branch))
+    if (ws) {
+      row('env-ws', esc(ws.name || '—'))
+      row('env-branch', esc(ws.branch || '—'))
+      $('env-cwd-row').hidden = !ws.cwd
+      if (ws.cwd) row('env-cwd', esc(ws.cwd))
+    }
+
+    renderContext(d)
+    renderMessages(d.contextInfo)
+
+    $('sec-sub').hidden = !(sub && sub.files)
+    if (sub && sub.files) {
+      row('sub-calls', sub.files + ' <em>files</em> / ' + sub.calls)
+      row('sub-tokens', fmtTokens(sub.sessionTotalTokens))
+      row('sub-turn', fmtTokens(sub.turnTotalTokens))
+    }
+
+    // Compare against local receive time, not the worker's clock (different process phase).
+    const stale = lastAt > 0 && Date.now() - lastAt > 20000
+    $('status').textContent = d.error ? '用量查询失败 · 显示的是上次数据' : d.running ? '本轮进行中' : '空闲'
+    if (stale && !d.error) $('status').textContent = '数据可能已过期'
+    $('sess').textContent = 'sess ' + String(d.sessionId || '').slice(0, 8)
+    $('dot').className = 'dot ' + (d.error ? 'err' : d.running ? 'live' : '')
+  }
+
+  function showEmpty(message) {
+    $('empty').hidden = false
+    $('sec-turn').hidden = true
+    $('sec-session').hidden = true
+    $('sec-today').hidden = true
+    $('sec-env').hidden = true
+    $('sec-context').hidden = true
+    $('sec-sub').hidden = true
+    $('sec-insights').hidden = true
+    $('sec-messages').hidden = true
+    $('bar').innerHTML = pill('—', '', 'dim')
+    $('status').textContent = message || '等待数据'
+    $('dot').className = 'dot err'
+  }
+
+  async function refresh() {
+    if (document.visibilityState === 'hidden') return
+    try {
+      const data = await orca.plugin.request('snapshot')
+      last = data
+      lastAt = Date.now()
+      if (!data || !data.ok) { showEmpty(data && data.reason === 'no-session' ? '没有活动中的 Claude 会话' : '等待数据'); return }
+      try { localStorage.setItem('zu.last', JSON.stringify(data)) } catch (e) { /* ignore */ }
+      renderBar(data)
+      renderData(data)
+    } catch (error) {
+      showEmpty('worker 未运行或请求失败')
+    }
+  }
+
+  function bindTips() {
+    const tip = $('tip')
+    for (const el of document.querySelectorAll('[data-tip]')) {
+      el.addEventListener('mouseenter', () => {
+        tip.textContent = el.dataset.tip
+        tip.classList.add('show')
+        const r = el.getBoundingClientRect()
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - 268, r.left)) + 'px'
+        tip.style.top = (r.bottom + 6) + 'px'
+      })
+      el.addEventListener('mouseleave', () => tip.classList.remove('show'))
+    }
+  }
+
+  // Settings interactions
+  $('gear').addEventListener('click', () => {
+    document.body.classList.toggle('settings-open')
+    $('gear').textContent = document.body.classList.contains('settings-open') ? '×' : '⚙'
+  })
+  $('seg-theme').addEventListener('click', (e) => {
+    const v = e.target && e.target.dataset && e.target.dataset.v
+    if (!v) return
+    state.theme = v
+    for (const b of $('seg-theme').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v)
+    applyTheme(); saveSettings()
+  })
+  $('view-tabs').addEventListener('click', (e) => {
+    const view = e.target?.dataset?.view
+    if (!view) return
+    state.view = view
+    document.body.className = document.body.className.replace(/view-\w+/g, '').trim()
+    document.body.classList.add('view-' + view)
+    for (const b of $('view-tabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === view)
+    saveSettings()
+    if (view === 'resources') orca.plugin.request('resources').then(renderResources).catch(() => {})
+  })
+  $('message-filter').addEventListener('input', renderMessageList)
+
+  $('sw-compact').addEventListener('click', () => {
+    state.compact = !state.compact
+    $('sw-compact').classList.toggle('on', state.compact)
+    saveSettings(); if (last && last.ok) { renderBar(last); renderData(last) }
+  })
+  $('sw-model').addEventListener('click', () => {
+    state.showModel = !state.showModel
+    $('sw-model').classList.toggle('on', state.showModel)
+    saveSettings(); if (last && last.ok) { renderBar(last); renderData(last) }
+  })
+  $('sw-official').addEventListener('click', () => {
+    state.showOfficial = !state.showOfficial
+    $('sw-official').classList.toggle('on', state.showOfficial)
+    saveSettings(); if (last && last.ok) { renderBar(last); renderData(last) }
+  })
+
+  orca.on('theme', ({ colorScheme }) => {
+    document.documentElement.classList.toggle('dark', colorScheme === 'dark')
+    document.documentElement.classList.toggle('light', colorScheme === 'light')
+    applyTheme()
+  })
+
+  // Paint the last known snapshot immediately (also makes Orca's html-panel shot show data,
+  // since that capture only waits for the page load, not for the first host call).
+  try {
+    const cached = JSON.parse(localStorage.getItem('zu.last') || 'null')
+    if (cached && cached.ok) { renderBar(cached); renderData(cached) }
+  } catch (e) { /* ignore */ }
+  refresh()
+  loadSettings().then(() => {
+    refresh()
+    timer = setInterval(refresh, 1000)
+    orca.plugin.request('insights').then(renderInsights).catch(() => { $('sec-insights').hidden = true })
+  })
+  window.addEventListener('beforeunload', () => { if (timer) clearInterval(timer) })
+})()
+</script>
+</body>
+</html>
