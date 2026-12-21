@@ -249,11 +249,72 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id)
-  const state = { theme: 'auto', compact: true, showModel: true, showOfficial: true, view: 'overview' }
+  const state = { theme: 'auto', compact: true, showModel: true, showOfficial: true, view: 'overview', lang: 'zh' }
+  const L = (zh, en) => (state.lang === 'en' ? en : zh)
   let currentMessages = []
   let last = null
   let lastAt = 0
   let timer = null
+
+  // Static UI text (Chinese source → English), applied once after load. Dynamic
+  // strings go through L() inside the render functions.
+  const STATIC_EN = {
+    '总览': 'Overview', '上下文': 'Context', '洞察': 'Insights', '资源': 'Resources',
+    '本轮': 'This turn', '会话': 'Session', '今日': 'Today', '环境': 'Environment',
+    '上下文洞察': 'Context insights', '逐轮上下文': 'Turn-by-turn context',
+    '资源与性能': 'Resources & performance', '子代理': 'Subagents',
+    '显示': 'Display', '说明': 'Notes', '近 7 天': 'Last 7 days', '最近 50 条': 'Latest 50',
+    '15 分钟趋势': '15-minute trend',
+    '状态': 'Status', 'API 调用': 'API calls', '输出 tokens': 'Output tokens',
+    '输入 / 缓存': 'Input / cache', '速率（API 时间）': 'Rate (API time)', '速率（墙钟）': 'Rate (wall clock)',
+    'API 用时 / 墙钟': 'API time / wall', '上一轮成本': 'Last turn cost', '成本': 'Cost', '模型': 'Model',
+    'API 总时长': 'API total', 'Orca 官方口径': 'Orca official', '会话数': 'Sessions',
+    '官方 tokens': 'Official tokens', '今日成本': 'Today cost', '工作区': 'Workspace', '分支': 'Branch',
+    '目录': 'Directory', '输入 / 缓存读 / 写 / 输出': 'Input / cache read / write / output',
+    '回合状态': 'Turn state', '文件 / 调用': 'Files / calls', '累计 tokens': 'Total tokens',
+    '本轮 tokens': 'Turn tokens', '已用': 'used', '回合': 'turns', '异常': 'failed',
+    '有上下文': 'with context', '系统 CPU': 'System CPU', '系统内存': 'System memory',
+    'Orca 内存': 'Orca memory', 'CPU %': 'CPU %', '内存 %': 'Memory %', 'Orca MB': 'Orca MB',
+    'Orca 进程': 'Orca processes', '连接中…': 'Connecting…',
+    '部分会话未写入成本快照，实际可能更高。': 'Some sessions have no cost snapshot; the real cost may be higher.',
+    '没有活动中的 Claude 会话': 'No active Claude session',
+    '在 Orca 里启动一个 agent 会话后这里会自动出现数据。': 'Start an agent session in Orca and data will appear here.',
+    '主题': 'Theme', '自动': 'Auto', '深色': 'Dark', '浅色': 'Light', '设置': 'Settings',
+    '紧凑数字（24.1k）': 'Compact numbers (24.1k)', '显示模型名': 'Show model name',
+    '显示官方口径': 'Show official total',
+    '搜索角色、内容…': 'Search role, content…'
+  }
+
+  // Long explanatory notes are matched on collapsed whitespace (they span lines in the HTML).
+  const NOTE_EN = [
+    ['数据来源：Claude Code 会话转录（每轮 usage 按 message.id 去重）+ Orca host API。 tok/s 的 API 时间口径 = 输出 tokens ÷ 各次 API 请求耗时之和；墙钟口径包含工具等待。 TTFT 无法从转录中还原，因此不显示。',
+      'Source: Claude Code session transcript (per-turn usage deduped by message.id) + Orca host API. tok/s API-time = output tokens ÷ sum of API request durations; wall-clock includes tool wait. TTFT cannot be recovered from the transcript, so it is not shown.'],
+    ['CPU 是整机采样，Orca 内存为进程树合计；不与整机指标相加。当前不提供 Windows 进程级网络/磁盘/GPU 数据，不以 0 代替。',
+      'CPU is a whole-machine sample; Orca memory is the process-tree total; the two are not added together. Windows per-process network/disk/GPU data is not available and is not shown as 0.']
+  ]
+
+  function localizeStatic() {
+    if (state.lang !== 'en') return
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    let node
+    while ((node = walker.nextNode())) {
+      const raw = node.nodeValue
+      const key = raw.trim()
+      if (!key) continue
+      if (STATIC_EN[key]) { node.nodeValue = raw.replace(key, STATIC_EN[key]); continue }
+      const collapsed = raw.replace(/\s+/g, ' ').trim()
+      const note = NOTE_EN.find(([zh]) => zh === collapsed)
+      if (note) node.nodeValue = raw.replace(raw.trim(), note[1])
+    }
+    for (const el of document.querySelectorAll('[placeholder]')) {
+      const key = el.getAttribute('placeholder').trim()
+      if (STATIC_EN[key]) el.setAttribute('placeholder', STATIC_EN[key])
+    }
+    for (const el of document.querySelectorAll('[title]')) {
+      const key = el.getAttribute('title').trim()
+      if (STATIC_EN[key]) el.setAttribute('title', STATIC_EN[key])
+    }
+  }
 
   const fmtTokens = (n) => {
     const v = Number(n) || 0
@@ -282,10 +343,13 @@
   }
 
   async function loadSettings() {
+    state.lang = String(orca.locale || '').toLowerCase().startsWith('en') ? 'en' : 'zh'
     try {
       const saved = await orca.storage.get('ui')
       if (saved && typeof saved === 'object') Object.assign(state, saved)
     } catch (e) { /* first run */ }
+    localizeStatic()
+    try { await orca.plugin.request('setLang', { lang: state.lang }) } catch (e) { /* worker may not be ready */ }
     applyTheme()
     for (const b of $('seg-theme').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === state.theme)
     document.body.classList.remove('view-overview', 'view-context', 'view-insights', 'view-resources')
@@ -296,7 +360,7 @@
     $('sw-official').classList.toggle('on', !!state.showOfficial)
   }
   async function saveSettings() {
-    try { await orca.storage.set('ui', { ...state }) } catch (e) { /* ignore */ }
+    try { const { lang, ...rest } = state; await orca.storage.set('ui', rest) } catch (e) { /* ignore */ }
   }
 
   function pill(value, label, cls, tip) {
@@ -309,17 +373,17 @@
     const s = d.session && d.session.fromCostState
     const cells = []
     if (t && t.calls) {
-      cells.push(pill(rate(t.rate), 't/s', t.phase === 'running' ? 'accent' : '', '本轮输出速率（API 时间口径）'))
-      cells.push(pill(fmtTokens(t.usage.outputTokens), 'out', '', '本轮输出 tokens'))
-      if (s && s.available) cells.push(pill(money(s.costUSD), '', '', '会话累计成本'))
+      cells.push(pill(rate(t.rate), 't/s', t.phase === 'running' ? 'accent' : '', L('本轮输出速率（API 时间口径）', 'This turn output rate (API time)')))
+      cells.push(pill(fmtTokens(t.usage.outputTokens), 'out', '', L('本轮输出 tokens', 'This turn output tokens')))
+      if (s && s.available) cells.push(pill(money(s.costUSD), '', '', L('会话累计成本', 'Session cumulative cost')))
     } else if (s && s.available) {
-      cells.push(pill(fmtTokens(s.usage.outputTokens), 'out', '', '会话输出 tokens'))
-      cells.push(pill(money(s.costUSD), '', '', '会话累计成本'))
+      cells.push(pill(fmtTokens(s.usage.outputTokens), 'out', '', L('会话输出 tokens', 'Session output tokens')))
+      cells.push(pill(money(s.costUSD), '', '', L('会话累计成本', 'Session cumulative cost')))
     } else {
       cells.push(pill('—', '', 'dim'))
     }
-    if (d.contextTokens) cells.push(pill(fmtTokens(d.contextTokens), 'ctx', '', '最近一次请求的上下文规模'))
-    if (state.showModel && t && t.model) cells.push(pill(t.model, '', 'dim model', '当前模型'))
+    if (d.contextTokens) cells.push(pill(fmtTokens(d.contextTokens), 'ctx', '', L('最近一次请求的上下文规模', 'Context size of the last request')))
+    if (state.showModel && t && t.model) cells.push(pill(t.model, '', 'dim model', L('当前模型', 'Current model')))
     $('bar').innerHTML = cells.join('')
     bindTips()
   }
@@ -338,8 +402,8 @@
       $('ctx-ring').style.background = 'conic-gradient(' + (pct >= 80 ? 'var(--warn)' : 'var(--accent)') + ' ' + (pct * 3.6) + 'deg, var(--line) 0)'
       $('ctx-pct').textContent = ctx ? Math.round(pct) + '%' : '—'
       $('c-total').textContent = ctx ? fmtTokens(ctx.usedTokens) + ' tokens' : fmtTokens(d.contextTokens) + ' tokens'
-      $('c-window').textContent = ctx ? '窗口 ' + fmtTokens(ctx.windowTokens) + ' · 自动压缩阈值 ' + fmtTokens(ctx.autoCompactAtTokens) : '转录近似规模'
-      $('c-note').textContent = ctx ? '来自 Orca 回合统计 · ' + (info.title || info.sessionId || '') : '暂无 Orca 上下文报告'
+      $('c-window').textContent = ctx ? L('窗口 ' + fmtTokens(ctx.windowTokens) + ' · 自动压缩阈值 ' + fmtTokens(ctx.autoCompactAtTokens), 'Window ' + fmtTokens(ctx.windowTokens) + ' · auto-compact at ' + fmtTokens(ctx.autoCompactAtTokens)) : L('转录近似规模', 'Approx. from transcript')
+      $('c-note').textContent = ctx ? L('来自 Orca 回合统计 · ', 'From Orca turn stats · ') + (info.title || info.sessionId || '') : L('暂无 Orca 上下文报告', 'No Orca context report')
       const cats = (ctx && ctx.categories) || []
       $('c-categories').innerHTML = cats.map((c, i) => '<span><i style="background:' + colors[i % colors.length] + '"></i>' + esc(c.name) + ' <b>' + fmtTokens(c.tokens) + '</b></span>').join('')
       const total = ctx && ctx.windowTokens ? ctx.windowTokens : 0
@@ -358,8 +422,8 @@
     $('i-failed').textContent = data.failed
     $('i-context').textContent = data.withContext
     const max = Math.max(1, ...(data.daily || []).map((x) => x.turns))
-    $('i-days').innerHTML = (data.daily || []).map((x) => '<div class="day" title="' + x.day + ': ' + x.turns + ' 回合 / ' + x.failed + ' 异常"><i style="height:' + Math.max(2, x.turns / max * 50) + 'px"></i>' + x.day.slice(5) + '</div>').join('')
-    $('i-sessions').innerHTML = (data.sessions || []).slice(0, 15).map((s) => '<div class="session-item"><span>' + esc(s.sessionId.slice(0, 8)) + '</span><span>' + s.turns + ' 回合 · ' + fmtTokens(s.contextTokens) + ' ctx' + (s.failed ? ' · ' + s.failed + ' 异常' : '') + '</span></div>').join('')
+    $('i-days').innerHTML = (data.daily || []).map((x) => '<div class="day" title="' + x.day + ': ' + x.turns + L(' 回合 / ', ' turns / ') + x.failed + L(' 异常', ' failed') + '"><i style="height:' + Math.max(2, x.turns / max * 50) + 'px"></i>' + x.day.slice(5) + '</div>').join('')
+    $('i-sessions').innerHTML = (data.sessions || []).slice(0, 15).map((s) => '<div class="session-item"><span>' + esc(s.sessionId.slice(0, 8)) + '</span><span>' + s.turns + L(' 回合 · ', ' turns · ') + fmtTokens(s.contextTokens) + ' ctx' + (s.failed ? ' · ' + s.failed + L(' 异常', ' failed') : '') + '</span></div>').join('')
   }
 
   function renderMessages(info) {
@@ -374,8 +438,8 @@
     $('messages').innerHTML = currentMessages.filter((m) => !query || (m.role + ' ' + m.preview).toLowerCase().includes(query)).slice().reverse().map((m) => {
 
       const ts = m.ts ? new Date(typeof m.ts === 'number' ? m.ts : Date.parse(m.ts)).toLocaleString() : ''
-      const body = m.preview ? esc(m.preview) : (m.thinkingChars ? '<span class="muted">（仅思考内容，已隐藏）</span>' : '<span class="muted">（非文本内容）</span>')
-      const think = m.thinkingChars ? ' · 思考 ' + fmtTokens(m.thinkingChars) + ' 字符（不显示）' : ''
+      const body = m.preview ? esc(m.preview) : (m.thinkingChars ? '<span class="muted">' + L('（仅思考内容，已隐藏）', '(thinking only, hidden)') + '</span>' : '<span class="muted">' + L('（非文本内容）', '(non-text content)') + '</span>')
+      const think = m.thinkingChars ? L(' · 思考 ', ' · thinking ') + fmtTokens(m.thinkingChars) + L(' 字符（不显示）', ' chars (not shown)') : ''
       return '<div class="message"><div class="message-head"><span>' + esc(m.role) + '</span><span>' + esc(ts) + '</span></div><p>' + body + '</p><div class="message-foot">' + m.blocks + ' blocks · ' + m.chars + ' chars' + think + '</div></div>'
     }).join('')
   }
@@ -388,7 +452,7 @@
     $('r-cpu').textContent = last.cpu == null ? '—' : last.cpu.toFixed(1) + '%'
     $('r-mem').textContent = last.memoryPct.toFixed(1) + '%'
     $('r-app').textContent = (last.appMemoryBytes / 1048576).toFixed(0) + 'M'
-    $('r-procs').textContent = data.processCount + ' 个进程'
+    $('r-procs').textContent = data.processCount + L(' 个进程', ' processes')
     const lines = [
       { values: history.map((h) => h.cpu), max: 100, color: '#7aa2f7' },
       { values: history.map((h) => h.memoryPct), max: 100, color: '#9ece6a' },
@@ -410,7 +474,7 @@
     $('empty').hidden = true
     $('sec-turn').hidden = !(t && t.calls)
     if (t && t.calls) {
-      row('t-state', t.phase === 'running' ? '<span class="good">生成中</span>' : '已完成')
+      row('t-state', t.phase === 'running' ? '<span class="good">' + L('生成中', 'Generating') + '</span>' : L('已完成', 'Completed'))
       row('t-calls', String(t.calls))
       row('t-out', fmtTokens(t.usage.outputTokens))
       row('t-in', fmtTokens(t.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(t.usage.cacheRead + t.usage.cacheCreation))
@@ -427,14 +491,14 @@
     if ((!s || !s.available) && rowsFallback && rowsFallback.calls) {
       row('s-out', fmtTokens(rowsFallback.usage.outputTokens))
       row('s-in', fmtTokens(rowsFallback.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(rowsFallback.usage.cacheRead + rowsFallback.usage.cacheCreation))
-      row('s-cost', '<em>等待本轮结束 · cost-state 未落盘</em>')
+      row('s-cost', '<em>' + L('等待本轮结束 · cost-state 未落盘', 'Waiting for turn end · cost-state not written') + '</em>')
       row('s-model', (d.contextInfo && d.contextInfo.model) || (d.turn && d.turn.model) || '—')
-      row('s-api', '<em>' + rowsFallback.calls + ' 次 API</em>')
+      row('s-api', '<em>' + rowsFallback.calls + L(' 次 API', ' API calls') + '</em>')
     }
     if (s && s.available) {
       row('s-out', fmtTokens(s.usage.outputTokens))
       row('s-in', fmtTokens(s.usage.inputTokens) + ' <em>/</em> ' + fmtTokens(s.usage.cacheRead))
-      row('s-cost', money4(s.costUSD) + (s.hasUnknownModelCost ? ' <em>估算</em>' : ''))
+      row('s-cost', money4(s.costUSD) + (s.hasUnknownModelCost ? ' <em>' + L('估算', 'est.') + '</em>' : ''))
       row('s-model', (s.models && s.models[0] && s.models[0].model) || '—')
       row('s-api', fmtDur(s.totalAPIDuration))
       const off = d.official
@@ -451,8 +515,8 @@
       const partial = today.costPartial || (today.costUSD === 0 && today.sessions > 0)
       $('td-cost-row').hidden = !hasTodayCost
       $('td-cost-note').hidden = !partial
-      $('td-cost-note').textContent = today.costUSD ? '仅 ' + today.costCovered + '/' + today.sessions + ' 个会话已写入成本快照，实际可能更高。' : '今日暂无成本快照（需一轮对话结束后写入），不显示为 0。'
-      if (hasTodayCost) row('td-cost', money4(today.costUSD) + (partial ? ' <em>部分</em>' : ''))
+      $('td-cost-note').textContent = today.costUSD ? L('仅 ' + today.costCovered + '/' + today.sessions + ' 个会话已写入成本快照，实际可能更高。', 'Only ' + today.costCovered + '/' + today.sessions + ' sessions have a cost snapshot; the real cost may be higher.') : L('今日暂无成本快照（需一轮对话结束后写入），不显示为 0。', 'No cost snapshot today yet (written after a turn ends); not shown as 0.')
+      if (hasTodayCost) row('td-cost', money4(today.costUSD) + (partial ? ' <em>' + L('部分', 'partial') + '</em>' : ''))
     }
     const ws = d.workspace
     $('sec-env').hidden = !(ws && (ws.name || ws.branch))
@@ -475,8 +539,8 @@
 
     // Compare against local receive time, not the worker's clock (different process phase).
     const stale = lastAt > 0 && Date.now() - lastAt > 20000
-    $('status').textContent = d.error ? '用量查询失败 · 显示的是上次数据' : d.running ? '本轮进行中' : '空闲'
-    if (stale && !d.error) $('status').textContent = '数据可能已过期'
+    $('status').textContent = d.error ? L('用量查询失败 · 显示的是上次数据', 'Usage query failed · showing last data') : d.running ? L('本轮进行中', 'Turn in progress') : L('空闲', 'Idle')
+    if (stale && !d.error) $('status').textContent = L('数据可能已过期', 'Data may be stale')
     $('sess').textContent = 'sess ' + String(d.sessionId || '').slice(0, 8)
     $('dot').className = 'dot ' + (d.error ? 'err' : d.running ? 'live' : '')
   }
@@ -492,7 +556,7 @@
     $('sec-insights').hidden = true
     $('sec-messages').hidden = true
     $('bar').innerHTML = pill('—', '', 'dim')
-    $('status').textContent = message || '等待数据'
+    $('status').textContent = message || L('等待数据', 'Waiting for data')
     $('dot').className = 'dot err'
   }
 
@@ -502,12 +566,12 @@
       const data = await orca.plugin.request('snapshot')
       last = data
       lastAt = Date.now()
-      if (!data || !data.ok) { showEmpty(data && data.reason === 'no-session' ? '没有活动中的 Claude 会话' : '等待数据'); return }
+      if (!data || !data.ok) { showEmpty(data && data.reason === 'no-session' ? L('没有活动中的 Claude 会话', 'No active Claude session') : L('等待数据', 'Waiting for data')); return }
       try { localStorage.setItem('zu.last', JSON.stringify(data)) } catch (e) { /* ignore */ }
       renderBar(data)
       renderData(data)
     } catch (error) {
-      showEmpty('worker 未运行或请求失败')
+      showEmpty(L('worker 未运行或请求失败', 'Worker not running or request failed'))
     }
   }
 

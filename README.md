@@ -1,6 +1,15 @@
 # Orca Token Usage Bar
 
-ZCode「token 用量状态条」的 Orca 移植版，**同步上游 v1.5.29**。目标：在 Orca 内尽量复刻原版的使用方式与 UI 交互。
+ZCode「token 用量状态条」的 Orca 移植版，**同步上游 v1.5.31**。目标：在 Orca 内尽量复刻原版的使用方式与 UI 交互。
+
+## v0.3 新增（对应上游 1.5.30–1.5.31）
+
+| 上游功能 | Orca 实现 | 说明 |
+|---|---|---|
+| 中英双语界面（1.5.30 / issue #607） | 状态栏文本、三项 tooltip、`Show Report` 报告、面板全部静态与动态文案随 Orca UI 语言切换 | 面板读 `orca.locale`（`en*` 判为英文），启动时经 `setLang` 请求把语言传给 worker；数字格式不随语言变化 |
+| 宠物素材库（1.5.30–1.5.31） | **未移植** | 依赖 ZCode 桌面悬浮窗、`~/.zcode/zusage-pets/` 与图集运行时，Orca 插件 API 无对应物 |
+| Fastfetch 温度传感器（1.5.31） | **未移植** | ZCode 资源中心的跨平台温度采集组件；Orca 资源视图只做 CPU/内存/进程树，未接 Fastfetch |
+| 账号管家 / 远控身份桥 / 拉取模型（1.5.30–1.5.31） | **未移植** | 依赖 ZCode 私有账号、凭据解密与宿主模型设置，Orca 无对应物 |
 
 ## v0.2 新增（对应上游 1.5.26–1.5.29）
 
@@ -19,6 +28,7 @@ ZCode「token 用量状态条」的 Orca 移植版，**同步上游 v1.5.29**。
 |---|---|
 | 悬浮状态条（composer 下方） | **Orca 原生状态栏 3 项**（`⚡ t/s`、`Σ tokens/$`、`ctx %`）+ 右侧栏面板 |
 | ⚙ 齿轮设置面板 | 面板内齿轮（主题/紧凑数字/显示模型/官方口径）+ 四视图标签页 |
+| 中英双语界面（跟随 ZCode 语言） | 面板读 `orca.locale`，状态栏/报告/面板文案随 Orca UI 语言切换 |
 | `/usage`、`/context` | 命令面板：`Token Usage: Refresh` / `Show Report` |
 
 **平台硬限制**（不是实现问题）：Orca 插件 API 不支持输入框上方悬浮层、消息流内插行、浮动窗口；面板只能停靠右侧栏。
@@ -32,6 +42,7 @@ src/usage/jsonl.mjs         数据内核：增量 tail、message.id 去重、cos
 src/usage/today.mjs         今日成本（跨零点基线）
 src/usage/context.mjs       Orca 只读会话库：上下文组成、回合状态、上下文洞察
 src/usage/sysmon.cjs        原生资源采样（CPU/内存/Orca 进程树/趋势）
+src/usage/i18n.mjs          中英双语文案与本地时间格式（跟随 orca.locale）
 panel/index.html            右侧栏面板：总览/上下文/洞察/资源 四视图
 scripts/probe.mjs           本地只读探针：直接对真实转录算一遍统计
 scripts/mock-run.mjs        本地 mock Orca API 跑 worker 全链路（无需加载插件）
@@ -47,7 +58,7 @@ Orca DB agent-session-domain.db（只读，mode=ro）
         ↓ 增量 tail + 回合/上下文查询
 usage core（去重 / cost-state 差分 / subagents / 上下文分类）
         ↓
-statusBar.update ×3  +  panels.handle('snapshot'|'context'|'insights'|'resources') → 面板
+statusBar.update ×3  +  panels.handle('snapshot'|'context'|'insights'|'resources'|'setLang') → 面板
 ```
 
 ## 数据口径
