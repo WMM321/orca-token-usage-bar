@@ -10,6 +10,7 @@ import {
 } from './usage/jsonl.mjs'
 import { costSinceMidnight, todayCostForSession, startOfToday } from './usage/today.mjs'
 import { readOrcaContext, readInsights, closeOrcaDb } from './usage/context.mjs'
+import { txt, pickLang } from './usage/i18n.mjs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { createResourceSampler } = require('./usage/sysmon.cjs')
@@ -31,6 +32,7 @@ let panelSub = null
 let panelInsights = null
 let panelResources = null
 let panelContext = null
+let panelLang = null
 let lastWorkspace = null
 let lastBranch = null
 let todayCache = null
@@ -39,8 +41,37 @@ let contextCache = null
 let insightsCache = null
 let lastInsightsAt = 0
 let lastError = null
+let lang = 'zh' // 'zh' | 'en'; follows Orca's UI language via the panel's setLang request
 const lastSent = new Map()
 let subCache = { key: '', at: 0, value: null }
+
+const L = (zh, en) => txt(lang, zh, en)
+
+/** Coerce a value into JSON-safe data for the panel bridge: BigInt → Number, drop
+ *  functions/symbols, and turn non-finite numbers into null. The Orca host bridge rejects
+ *  any non-JSON value outright, so normalize defensively (host totals can be BigInt). */
+function sanitizeJson(value, seen = new WeakSet()) {
+  const t = typeof value
+  if (value === null || t === 'string' || t === 'boolean') return value
+  if (t === 'number') return Number.isFinite(value) ? value : null
+  if (t === 'bigint') return Number(value)
+  if (t === 'undefined' || t === 'function' || t === 'symbol') return undefined
+  if (t === 'object') {
+    if (seen.has(value)) return undefined
+    seen.add(value)
+    if (Array.isArray(value)) return value.map((v) => {
+      const s = sanitizeJson(v, seen)
+      return s === undefined ? null : s
+    })
+    const out = {}
+    for (const key of Object.keys(value)) {
+      const s = sanitizeJson(value[key], seen)
+      if (s !== undefined) out[key] = s
+    }
+    return out
+  }
+  return undefined
+}
 
 function subagentsFor(file, sinceTs) {
   const key = file + '|' + sinceTs
@@ -170,23 +201,26 @@ function buildItems(snap) {
     view && view.calls > 0
       ? rate != null && rate > 0
         ? `⚡ ${rate} t/s · ${fmtTokens(out)} out`
-        : `⚡ ${view.phase === 'running' ? '生成中' : '—'} · ${fmtTokens(out)} out`
+        : `⚡ ${view.phase === 'running' ? L('生成中', 'generating') : '—'} · ${fmtTokens(out)} out`
       : '⚡ —'
 
   const turnTip = view
     ? [
-        view.phase === 'running' ? '本轮（进行中）' : '本轮（上一轮）',
-        `${view.calls} 次 API`,
-        `输出 ${fmtTokens(view.usage.outputTokens)}`,
-        `输入 ${fmtTokens(view.usage.inputTokens)}`,
-        `缓存 ${fmtTokens(view.usage.cacheRead + view.usage.cacheCreation)}`,
+        view.phase === 'running' ? L('本轮（进行中）', 'This turn (running)') : L('本轮（上一轮）', 'This turn (last)'),
+        L(`${view.calls} 次 API`, `${view.calls} API calls`),
+        L(`输出 ${fmtTokens(view.usage.outputTokens)}`, `Output ${fmtTokens(view.usage.outputTokens)}`),
+        L(`输入 ${fmtTokens(view.usage.inputTokens)}`, `Input ${fmtTokens(view.usage.inputTokens)}`),
+        L(
+          `缓存 ${fmtTokens(view.usage.cacheRead + view.usage.cacheCreation)}`,
+          `Cache ${fmtTokens(view.usage.cacheRead + view.usage.cacheCreation)}`
+        ),
         `API ${fmtDuration(view.apiMs)}`,
-        view.wallMs != null ? `墙钟 ${fmtDuration(view.wallMs)}` : null,
-        view.model ? `模型 ${view.model}` : null
+        view.wallMs != null ? L(`墙钟 ${fmtDuration(view.wallMs)}`, `Wall ${fmtDuration(view.wallMs)}`) : null,
+        view.model ? L(`模型 ${view.model}`, `Model ${view.model}`) : null
       ]
         .filter(Boolean)
         .join(' · ')
-    : '尚无数据'
+    : L('尚无数据', 'No data yet')
 
   const cost = snap.session.fromCostState
   const rows = snap.session.fromRows
@@ -196,30 +230,41 @@ function buildItems(snap) {
   const today = todaySummary()
   const sessTip = cost.available
     ? [
-        `输出 ${fmtTokens(cost.usage.outputTokens)}`,
-        `输入 ${fmtTokens(cost.usage.inputTokens)}`,
-        `缓存 ${fmtTokens(cost.usage.cacheRead)}`,
-        `成本 $${Number(cost.costUSD).toFixed(4)}`,
-        cost.models?.[0]?.model ? `模型 ${cost.models[0].model}` : null,
+        L(`输出 ${fmtTokens(cost.usage.outputTokens)}`, `Output ${fmtTokens(cost.usage.outputTokens)}`),
+        L(`输入 ${fmtTokens(cost.usage.inputTokens)}`, `Input ${fmtTokens(cost.usage.inputTokens)}`),
+        L(`缓存 ${fmtTokens(cost.usage.cacheRead)}`, `Cache ${fmtTokens(cost.usage.cacheRead)}`),
+        L(`成本 $${Number(cost.costUSD).toFixed(4)}`, `Cost $${Number(cost.costUSD).toFixed(4)}`),
+        cost.models?.[0]?.model ? L(`模型 ${cost.models[0].model}`, `Model ${cost.models[0].model}`) : null,
         `API ${fmtDuration(cost.totalAPIDuration)}`,
         today
-          ? `今日 ${today.sessions} 会话 · ${fmtTokens(today.totalTokens)}` +
-            (today.costUSD != null ? ` · $${Number(today.costUSD).toFixed(2)}` : '')
+          ? L(
+              `今日 ${today.sessions} 会话 · ${fmtTokens(today.totalTokens)}`,
+              `Today ${today.sessions} sessions · ${fmtTokens(today.totalTokens)}`
+            ) + (today.costUSD != null ? ` · $${Number(today.costUSD).toFixed(2)}` : '')
           : null
       ]
         .filter(Boolean)
         .join(' · ')
-    : `输出 ${fmtTokens(rows.usage.outputTokens)} · ${rows.calls} 次 API`
+    : L(
+        `输出 ${fmtTokens(rows.usage.outputTokens)} · ${rows.calls} 次 API`,
+        `Output ${fmtTokens(rows.usage.outputTokens)} · ${rows.calls} API calls`
+      )
 
   const ctxText = contextCache?.context
     ? `ctx ${Math.round(contextCache.context.percentage)}%`
     : `ctx ${fmtTokens(snap.contextTokens)}`
   const lc = snap.lastCall
   const ctxTip = contextCache?.context
-    ? `Orca 上下文容量 ${Math.round(contextCache.context.percentage)}% · ${fmtTokens(contextCache.context.usedTokens)} / ${fmtTokens(contextCache.context.windowTokens)} · ${contextCache.context.categories.length} 类组成`
+    ? L(
+        `Orca 上下文容量 ${Math.round(contextCache.context.percentage)}% · ${fmtTokens(contextCache.context.usedTokens)} / ${fmtTokens(contextCache.context.windowTokens)} · ${contextCache.context.categories.length} 类组成`,
+        `Orca context ${Math.round(contextCache.context.percentage)}% · ${fmtTokens(contextCache.context.usedTokens)} / ${fmtTokens(contextCache.context.windowTokens)} · ${contextCache.context.categories.length} categories`
+      )
     : lc
-      ? `最近一次请求：输入 ${fmtTokens(lc.inputTokens)} · 缓存读 ${fmtTokens(lc.cacheRead)} · 缓存写 ${fmtTokens(lc.cacheCreation)} · 输出 ${fmtTokens(lc.outputTokens)} · ${lc.rate ?? '—'} tok/s`
-      : '尚无上下文数据'
+      ? L(
+          `最近一次请求：输入 ${fmtTokens(lc.inputTokens)} · 缓存读 ${fmtTokens(lc.cacheRead)} · 缓存写 ${fmtTokens(lc.cacheCreation)} · 输出 ${fmtTokens(lc.outputTokens)} · ${lc.rate ?? '—'} tok/s`,
+          `Last request: input ${fmtTokens(lc.inputTokens)} · cache read ${fmtTokens(lc.cacheRead)} · cache write ${fmtTokens(lc.cacheCreation)} · output ${fmtTokens(lc.outputTokens)} · ${lc.rate ?? '—'} tok/s`
+        )
+      : L('尚无上下文数据', 'No context data yet')
 
   return [
     { id: 'turn', text: turnText, tooltip: turnTip, tone: view?.phase === 'running' ? 'accent' : 'neutral' },
@@ -335,7 +380,7 @@ function panelSnapshot() {
     contextCache = readOrcaContext(current.sessionId)
     lastContextAt = Date.now()
   }
-  return {
+  const out = {
     ok: true,
     now: Date.now(),
     sessionId: current.sessionId,
@@ -376,10 +421,11 @@ function panelSnapshot() {
     },
     prompts: snap.prompts
   }
+  return sanitizeJson(out)
 }
 
 function report() {
-  if (!current) return 'Token Usage: no active Claude session found.'
+  if (!current) return L('Token Usage: 未找到活动的 Claude 会话。', 'Token Usage: no active Claude session found.')
   const snap = current.usage.snapshot(Date.now())
   const sub = subagentsFor(current.file, snap.lastPrompt?.ts ?? 0)
   const lines = []
@@ -387,24 +433,34 @@ function report() {
   const cost = snap.session.fromCostState
   if (cost.available) {
     lines.push(
-      `会话: 输出 ${fmtTokens(cost.usage.outputTokens)} · 输入 ${fmtTokens(cost.usage.inputTokens)} · 缓存 ${fmtTokens(cost.usage.cacheRead)} · 成本 $${Number(cost.costUSD).toFixed(4)}`
+      L(
+        `会话: 输出 ${fmtTokens(cost.usage.outputTokens)} · 输入 ${fmtTokens(cost.usage.inputTokens)} · 缓存 ${fmtTokens(cost.usage.cacheRead)} · 成本 $${Number(cost.costUSD).toFixed(4)}`,
+        `Session: output ${fmtTokens(cost.usage.outputTokens)} · input ${fmtTokens(cost.usage.inputTokens)} · cache ${fmtTokens(cost.usage.cacheRead)} · cost $${Number(cost.costUSD).toFixed(4)}`
+      )
     )
     for (const m of cost.models || []) {
-      lines.push(`  ${m.model}: 输出 ${fmtTokens(m.outputTokens)} · $${Number(m.costUSD).toFixed(4)}`)
+      lines.push(`  ${m.model}: ${L('输出', 'output')} ${fmtTokens(m.outputTokens)} · $${Number(m.costUSD).toFixed(4)}`)
     }
   }
   const view = turnView(snap)
   if (view && view.calls) {
+    const head = snap.running ? L('本轮（进行中）', 'This turn (running)') : L('上一轮', 'Last turn')
     lines.push(
-      `${snap.running ? '本轮（进行中）' : '上一轮'}: ${view.calls} 次 API · 输出 ${fmtTokens(view.usage.outputTokens)} · ${view.rate ?? '—'} tok/s（API 时间） · 墙钟 ${view.wallRate ?? '—'} tok/s`
+      L(
+        `${head}: ${view.calls} 次 API · 输出 ${fmtTokens(view.usage.outputTokens)} · ${view.rate ?? '—'} tok/s（API 时间） · 墙钟 ${view.wallRate ?? '—'} tok/s`,
+        `${head}: ${view.calls} API calls · output ${fmtTokens(view.usage.outputTokens)} · ${view.rate ?? '—'} tok/s (API time) · wall ${view.wallRate ?? '—'} tok/s`
+      )
     )
   }
   if (sub.files) {
     lines.push(
-      `子代理: ${sub.files} 个文件 · ${sub.calls} 次调用 · 会话累计 ${fmtTokens(sub.sessionTotalTokens)} tokens`
+      L(
+        `子代理: ${sub.files} 个文件 · ${sub.calls} 次调用 · 会话累计 ${fmtTokens(sub.sessionTotalTokens)} tokens`,
+        `Subagents: ${sub.files} files · ${sub.calls} calls · session total ${fmtTokens(sub.sessionTotalTokens)} tokens`
+      )
     )
   }
-  lines.push(`上下文约 ${fmtTokens(snap.contextTokens)} tokens`)
+  lines.push(L(`上下文约 ${fmtTokens(snap.contextTokens)} tokens`, `Context ~${fmtTokens(snap.contextTokens)} tokens`))
   return lines.join('\n')
 }
 
@@ -422,14 +478,23 @@ export default function activate(api) {
   })
   orca.commands.register('tokenUsage.report', async () => report())
   panelSub = orca.panels.handle('snapshot', () => panelSnapshot())
-  panelResources = orca.panels.handle('resources', () => resources.view())
-  panelContext = orca.panels.handle('context', () => current ? readOrcaContext(current.sessionId) : { available: false })
+  panelLang = orca.panels.handle('setLang', (input) => {
+    const next = pickLang(input?.lang)
+    if (next !== lang) {
+      lang = next
+      lastSent.clear()
+      tick(true).catch((error) => log('lang refresh failed: ' + error))
+    }
+    return { ok: true, lang }
+  })
+  panelResources = orca.panels.handle('resources', () => sanitizeJson(resources.view()))
+  panelContext = orca.panels.handle('context', () => sanitizeJson(current ? readOrcaContext(current.sessionId) : { available: false }))
   panelInsights = orca.panels.handle('insights', () => {
     if (!insightsCache || Date.now() - lastInsightsAt > 15000) {
       insightsCache = readInsights({ days: 7 })
       lastInsightsAt = Date.now()
     }
-    return insightsCache
+    return sanitizeJson(insightsCache)
   })
 }
 
@@ -441,6 +506,7 @@ export function deactivate() {
     panelInsights?.dispose()
     panelResources?.dispose()
     panelContext?.dispose()
+    panelLang?.dispose()
   } catch {
     /* ignore */
   }
@@ -448,6 +514,7 @@ export function deactivate() {
   panelInsights = null
   panelResources = null
   panelContext = null
+  panelLang = null
   resources.stop()
   closeOrcaDb()
 }

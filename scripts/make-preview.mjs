@@ -45,13 +45,20 @@ const snapshot = {
 const src = fs.readFileSync('panel/index.html', 'utf8')
 fs.mkdirSync('scripts/.preview', { recursive: true })
 
-for (const theme of ['dark', 'light']) {
+const variants = [
+  { name: 'dark', theme: 'dark', locale: 'zh-CN' },
+  { name: 'light', theme: 'light', locale: 'zh-CN' },
+  { name: 'dark-en', theme: 'dark', locale: 'en-US' },
+  { name: 'light-en', theme: 'light', locale: 'en-US' }
+]
+
+for (const { name, theme, locale } of variants) {
   const inject = `<script>
 document.documentElement.classList.add(${JSON.stringify(theme)});
 window.orca = {
-  locale: 'zh-CN',
+  locale: ${JSON.stringify(locale)},
   plugin: {
-    request: async () => (${JSON.stringify(snapshot)}),
+    request: async (n) => (n === 'setLang' ? { ok: true } : (${JSON.stringify(snapshot)})),
     on: () => ({ dispose() {} })
   },
   storage: {
@@ -68,6 +75,6 @@ window.orca = {
 };
 </script>`
   const out = src.replace('<head>', '<head>' + inject)
-  fs.writeFileSync(`scripts/.preview/panel-${theme}.html`, out)
-  console.log('wrote scripts/.preview/panel-' + theme + '.html')
+  fs.writeFileSync(`scripts/.preview/panel-${name}.html`, out)
+  console.log('wrote scripts/.preview/panel-' + name + '.html')
 }
